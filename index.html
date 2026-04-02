@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Token Comparator</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f1117;
+      color: #e1e4e8;
+      min-height: 100vh;
+      padding: 2rem;
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 1.5rem;
+      font-weight: 600;
+      margin-bottom: 0.25rem;
+      color: #f0f6fc;
+    }
+
+    .subtitle {
+      text-align: center;
+      font-size: 0.85rem;
+      color: #8b949e;
+      margin-bottom: 2rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+
+    .col {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+
+    label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #8b949e;
+    }
+
+    textarea {
+      width: 100%;
+      height: 140px;
+      padding: 0.75rem;
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      color: #e1e4e8;
+      font-size: 0.95rem;
+      font-family: inherit;
+      resize: vertical;
+      transition: border-color 0.15s;
+      outline: none;
+    }
+
+    textarea:focus {
+      border-color: #58a6ff;
+    }
+
+    .token-box {
+      min-height: 80px;
+      max-height: 160px;
+      overflow-y: auto;
+      padding: 0.75rem;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      font-family: 'Courier New', monospace;
+      font-size: 0.8rem;
+      line-height: 1.6;
+      color: #79c0ff;
+      word-break: break-all;
+    }
+
+    .token-meta {
+      font-size: 0.75rem;
+      color: #8b949e;
+      text-align: right;
+    }
+
+    .result-row {
+      grid-column: 1 / -1;
+      max-width: 1100px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .result-box {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+      padding: 1.25rem 1.5rem;
+      border-radius: 10px;
+      border: 2px solid transparent;
+      font-size: 1rem;
+      font-weight: 600;
+      transition: all 0.2s;
+    }
+
+    .result-box.identical {
+      background: #0d2818;
+      border-color: #2ea043;
+      color: #56d364;
+    }
+
+    .result-box.different {
+      background: #2d0f0f;
+      border-color: #da3633;
+      color: #ff7b72;
+    }
+
+    .result-box.waiting {
+      background: #161b22;
+      border-color: #30363d;
+      color: #8b949e;
+    }
+
+    .result-icon {
+      font-size: 1.4rem;
+    }
+
+    .result-detail {
+      font-size: 0.8rem;
+      font-weight: 400;
+      color: inherit;
+      opacity: 0.75;
+      margin-left: auto;
+    }
+
+    .loader {
+      text-align: center;
+      color: #8b949e;
+      font-size: 0.85rem;
+      padding: 0.5rem;
+    }
+
+    .token-chip {
+      display: inline-block;
+      background: #1f3a5c;
+      border-radius: 4px;
+      padding: 1px 5px;
+      margin: 1px;
+      font-size: 0.75rem;
+      color: #79c0ff;
+    }
+
+    @media (max-width: 640px) {
+      .grid { grid-template-columns: 1fr; }
+      .result-row { grid-column: 1; }
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Token Comparator</h1>
+  <p class="subtitle">Tokenisation via tiktoken (cl100k_base — GPT-4 / ChatGPT)</p>
+
+  <div class="grid">
+    <div class="col">
+      <label for="text1">Texte 1</label>
+      <textarea id="text1" placeholder="Saisissez votre premier texte…"></textarea>
+      <label>Tokens (IDs)</label>
+      <div class="token-box" id="tokens1"><span style="color:#4a4f57">—</span></div>
+      <div class="token-meta" id="meta1"></div>
+    </div>
+
+    <div class="col">
+      <label for="text2">Texte 2</label>
+      <textarea id="text2" placeholder="Saisissez votre second texte…"></textarea>
+      <label>Tokens (IDs)</label>
+      <div class="token-box" id="tokens2"><span style="color:#4a4f57">—</span></div>
+      <div class="token-meta" id="meta2"></div>
+    </div>
+
+    <div class="result-row">
+      <div class="result-box waiting" id="result">
+        <span class="result-icon">⏳</span>
+        <span id="result-text">Chargement de tiktoken…</span>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    // Load tiktoken from CDN (no build step needed)
+    import { get_encoding } from 'https://esm.sh/tiktoken@1.0.0';
+
+    let enc;
+
+    async function init() {
+      enc = get_encoding('cl100k_base');
+      setResult('waiting', '⏤', 'Entrez du texte dans les deux champs pour comparer les tokens.');
+      setupListeners();
+      // Trigger once in case textareas are pre-filled (e.g. browser autofill)
+      update();
+    }
+
+    function tokenize(text) {
+      if (!enc) return null;
+      try {
+        return Array.from(enc.encode(text));
+      } catch {
+        return null;
+      }
+    }
+
+    function renderTokens(tokens, boxEl, metaEl) {
+      if (tokens === null) {
+        boxEl.innerHTML = '<span style="color:#ff7b72">Erreur de tokenisation</span>';
+        metaEl.textContent = '';
+        return;
+      }
+      if (tokens.length === 0) {
+        boxEl.innerHTML = '<span style="color:#4a4f57">—</span>';
+        metaEl.textContent = '';
+        return;
+      }
+      // Show as chips for readability (limit to first 200)
+      const visible = tokens.slice(0, 200);
+      const chips = visible.map(t => `<span class="token-chip">${t}</span>`).join('');
+      const more = tokens.length > 200 ? `<span style="color:#8b949e"> … +${tokens.length - 200} tokens</span>` : '';
+      boxEl.innerHTML = chips + more;
+      metaEl.textContent = `${tokens.length} token${tokens.length !== 1 ? 's' : ''}`;
+    }
+
+    function setResult(type, icon, msg, detail = '') {
+      const box = document.getElementById('result');
+      box.className = `result-box ${type}`;
+      box.innerHTML = `
+        <span class="result-icon">${icon}</span>
+        <span id="result-text">${msg}</span>
+        ${detail ? `<span class="result-detail">${detail}</span>` : ''}
+      `;
+    }
+
+    function update() {
+      if (!enc) return;
+      const t1 = document.getElementById('text1').value;
+      const t2 = document.getElementById('text2').value;
+
+      const tok1 = tokenize(t1);
+      const tok2 = tokenize(t2);
+
+      renderTokens(tok1, document.getElementById('tokens1'), document.getElementById('meta1'));
+      renderTokens(tok2, document.getElementById('tokens2'), document.getElementById('meta2'));
+
+      if (!t1 && !t2) {
+        setResult('waiting', '⏤', 'Entrez du texte dans les deux champs pour comparer les tokens.');
+        return;
+      }
+      if (!t1 || !t2) {
+        setResult('waiting', '⏤', 'Remplissez les deux champs pour voir la comparaison.');
+        return;
+      }
+
+      const identical = tok1 !== null && tok2 !== null
+        && tok1.length === tok2.length
+        && tok1.every((v, i) => v === tok2[i]);
+
+      if (identical) {
+        setResult('identical', '✓', 'Tokenisations identiques',
+          `${tok1.length} token${tok1.length !== 1 ? 's' : ''} — séquences strictement égales`);
+      } else {
+        const lenDiff = tok1 && tok2 ? `${tok1.length} vs ${tok2.length} tokens` : '';
+        setResult('different', '✗', 'Tokenisations différentes', lenDiff);
+      }
+    }
+
+    function setupListeners() {
+      document.getElementById('text1').addEventListener('input', update);
+      document.getElementById('text2').addEventListener('input', update);
+    }
+
+    init().catch(err => {
+      setResult('different', '✗', `Erreur de chargement : ${err.message}`);
+      console.error(err);
+    });
+  </script>
+</body>
+</html>
